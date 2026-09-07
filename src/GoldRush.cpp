@@ -13,6 +13,7 @@
 #include "RandomPlayerbotMgr.h"
 #include "Playerbots.h"
 #include "ScriptMgr.h"
+#include "WorldSessionMgr.h"
 
 #include <algorithm>
 #include <cctype>
@@ -31,6 +32,24 @@ using namespace Acore::ChatCommands;
 namespace
 {
 static char const* const GoldRushLogFilter = "module.goldrush";
+
+// Announce to every player on the realm.
+//
+// The obvious-looking `ChatHandler(nullptr).SendWorldText(...)` is a trap:
+// despite the name, SendWorldText sends to the handler's *own* session and
+// ends in `m_session->SendPacket(&data)` with no null check, so a handler
+// built with a null session dereferences a null pointer and takes the
+// worldserver down with it. Broadcasting is a different call.
+static void BroadcastSystemMessage(std::string_view text)
+{
+    for (std::string_view line : Acore::Tokenize(text, '\n', true))
+    {
+        WorldPacket data;
+        ChatHandler::BuildChatPacket(data, CHAT_MSG_SYSTEM, LANG_UNIVERSAL,
+                                     nullptr, nullptr, line);
+        sWorldSessionMgr->SendGlobalMessage(&data);
+    }
+}
 
 struct GoldRushSite
 {
@@ -297,7 +316,7 @@ public:
                 _currentSite.MapId, _currentSite.ZoneId, _currentSite.AreaId, anchor->GetName());
         }
 
-        ChatHandler(nullptr).SendWorldText(Acore::StringFormat(_config.StartMessage, FormatLocationForAnnouncement(_currentSite, anchor)));
+        BroadcastSystemMessage(Acore::StringFormat(_config.StartMessage, FormatLocationForAnnouncement(_currentSite, anchor)));
 
         if (_config.Debug)
         {
@@ -784,7 +803,7 @@ private:
         }
 
         std::string announcementLocation = FormatLocationForAnnouncement(_currentSite, anchor);
-        ChatHandler(nullptr).SendWorldText(Acore::StringFormat(_config.StartMessage, announcementLocation));
+        BroadcastSystemMessage(Acore::StringFormat(_config.StartMessage, announcementLocation));
 
         if (_config.Debug)
         {
@@ -805,7 +824,7 @@ private:
             return;
 
         std::string location = BuildLocationText(_currentSite);
-        ChatHandler(nullptr).SendWorldText(Acore::StringFormat(_config.EndMessage, location));
+        BroadcastSystemMessage(Acore::StringFormat(_config.EndMessage, location));
 
         if (_config.Debug)
             LOG_INFO(GoldRushLogFilter, "Gold Rush ended in {}{}.", location, forced ? " (forced)" : "");
